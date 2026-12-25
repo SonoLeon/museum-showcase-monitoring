@@ -1,0 +1,74 @@
+<!-- Flowchart of the system, shown in README.md and CLAUDE.md. Update it when the architecture changes. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 290" width="1000" height="290" role="img">
+  <title>How the system works</title>
+  <defs>
+    <marker id="arrowhead" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#57606a"/>
+    </marker>
+  </defs>
+  <style>
+    text   { font-family: "Segoe UI", Helvetica, Arial, sans-serif; text-anchor: middle; }
+    .box   { fill: #ffffff; stroke: #0969da; stroke-width: 1.5; }
+    .hub   { fill: #ddf4ff; }
+    .name  { font-size: 19px; font-weight: 600; fill: #1f2328; }
+    .small { font-size: 14px; fill: #57606a; }
+    .left  { text-anchor: start; }
+    .arrow { stroke: #57606a; stroke-width: 2; marker-end: url(#arrowhead); }
+  </style>
+
+  <!-- A light background keeps the text readable in dark mode -->
+  <rect width="1000" height="290" rx="12" fill="#f6f8fa"/>
+
+  <!-- Left: what sends messages to the broker -->
+  <rect class="box" x="28" y="36" width="176" height="70" rx="10"/>
+  <text class="name" x="116" y="67">Simulator</text>
+  <text class="small" x="116" y="90">virtual sensors</text>
+
+  <rect class="box" x="28" y="184" width="176" height="70" rx="10"/>
+  <text class="name" x="116" y="215">Settings page</text>
+  <text class="small" x="116" y="238">changes the limits</text>
+
+  <!-- Middle: the broker passes every message on -->
+  <rect class="box hub" x="304" y="36" width="150" height="218" rx="10"/>
+  <text class="name" x="379" y="141">Mosquitto</text>
+  <text class="small" x="379" y="164">MQTT broker</text>
+
+  <!-- Right: processing, alerts, storage and dashboards -->
+  <rect class="box" x="537" y="36" width="176" height="70" rx="10"/>
+  <text class="name" x="625" y="67">Node-RED</text>
+  <text class="small" x="625" y="90">calculates the risk</text>
+
+  <rect class="box" x="796" y="36" width="176" height="70" rx="10"/>
+  <text class="name" x="884" y="67">Telegram, e-mail</text>
+  <text class="small" x="884" y="90">warn the staff</text>
+
+  <rect class="box" x="537" y="184" width="176" height="70" rx="10"/>
+  <text class="name" x="625" y="215">InfluxDB</text>
+  <text class="small" x="625" y="238">database</text>
+
+  <rect class="box" x="796" y="184" width="176" height="70" rx="10"/>
+  <text class="name" x="884" y="215">Grafana</text>
+  <text class="small" x="884" y="238">dashboards</text>
+
+  <!-- Arrows, each with what travels along it -->
+  <line class="arrow" x1="206" y1="60" x2="299" y2="60"/>
+  <text class="small" x="252" y="51">readings</text>
+  <line class="arrow" x1="302" y1="82" x2="209" y2="82"/>
+  <text class="small" x="256" y="102">settings</text>
+
+  <line class="arrow" x1="206" y1="219" x2="299" y2="219"/>
+  <text class="small" x="252" y="210">settings</text>
+
+  <line class="arrow" x1="456" y1="71" x2="532" y2="71"/>
+  <text class="small" x="495" y="45">readings,</text>
+  <text class="small" x="495" y="62">settings</text>
+
+  <line class="arrow" x1="715" y1="71" x2="791" y2="71"/>
+  <text class="small" x="754" y="62">alerts</text>
+
+  <line class="arrow" x1="625" y1="108" x2="625" y2="179"/>
+  <text class="small left" x="637" y="149">readings, risk level</text>
+
+  <line class="arrow" x1="715" y1="219" x2="791" y2="219"/>
+  <text class="small" x="754" y="210">stored data</text>
+</svg>
