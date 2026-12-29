@@ -32,13 +32,15 @@ The project ends with an oral exam, and each of us must be able to explain the c
 
 ## Current state
 
-Nothing is built yet. The repo has only a basic Mosquitto setup, without logins (its comments call them "step 7"). [README.md](README.md) says how to start it. There is no code to build, lint or test.
+The repo has only a basic Mosquitto setup, without logins (its comments call them "step 7"), and an InfluxDB 2 container that sets itself up from `.env`. Nothing writes to it yet. [README.md](README.md) says how to start them. There is no code to build, lint or test.
 
 ```bash
 docker compose logs -f mosquitto    # follow the broker's log
 docker compose restart mosquitto    # apply a change in mosquitto.conf
 docker compose down -v              # stop and delete the stored data
 ```
+
+InfluxDB reads its user, password, organisation, bucket and token from `.env` only on the first start. To change them later, delete its volume, which also deletes the data.
 
 ## Architecture
 
@@ -71,4 +73,4 @@ Every topic starts with `heritage/<site>/<room>/<node>/`, for example `heritage/
 - **Quantities:** `temp` (°C), `rh` (%), `lux` (lx), `uv` (µW/lm), `visitors` (persons). Times are in UTC.
 - **InfluxDB:** bucket `museum`, measurements `reading`, `indicator`, `risk`, `alert` and `status`, field `value`, tags `domain`, `site`, `room`, `node`, `quantity` and `material`. The risk level is 0 good, 1 watch, 2 at risk or 3 critical.
 
-Not decided yet, so ask the team: when a reading counts as "watch" or "critical", the yearly light limits, the trend window, the sampling rate, and the versions of InfluxDB, Node-RED and Grafana.
+Not decided yet, so ask the team: when a reading counts as "watch" or "critical", the yearly light limits, the trend window, the sampling rate, and the versions of Node-RED and Grafana.
