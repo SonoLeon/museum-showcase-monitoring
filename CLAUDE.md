@@ -25,7 +25,7 @@ The project ends with an oral exam, and each of us must be able to explain the c
 | C | Database, all dashboards, settings page | `influxdb/`, `grafana/`, `settings-page/` |
 
 - Edit only the folders of your part, and only your own service in `docker-compose.yml`. If another part has to change, tell its owner.
-- Use one branch per subtask and merge it by pull request. A reviews B, B reviews C, C reviews A.
+- Use one branch per part (`part-a`, `part-b`, `part-c`) and merge it by pull request after each finished subtask. A reviews B, B reviews C, C reviews A.
 - Write commit messages like `feat(mosquitto): add persistent MQTT broker to Docker Compose`.
 - Passwords and tokens go only in `.env`, which git ignores. List their names in `.env.example`.
 - When you build or change something, update the README and this file in the same pull request. Keep the README short, simple and easy for people to read. Details go in this file.
@@ -91,6 +91,7 @@ reading,domain=heritage,site=museum-aq,room=room-02,node=sc-05,material=textiles
 | `reading` | the quantities above | A |
 | `indicator` | `dew_point` (°C), `temp_change` (°C), `rh_change` (%), `light_dose` (lx·h) | B |
 | `risk` | `level`: 0 good, 1 watch, 2 at risk, 3 critical | B |
-| `alert`, `status` | not decided yet | B |
+| `alert` | the quantity that is wrong: 1 when the alert starts, 0 when it is solved | B |
+| `status` | `online`: 1 online, 0 offline | B |
 
 Not decided yet, so ask the team: when a reading counts as "watch" or "critical", the yearly light limits, the trend window, the sampling rate, and the versions of Node-RED and Grafana.

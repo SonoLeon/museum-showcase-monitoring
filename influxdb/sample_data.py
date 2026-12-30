@@ -1,4 +1,4 @@
-"""Fills InfluxDB with 7 days of made-up readings, indicators and risk levels, so the dashboards can be built before real data arrives.
+"""Fills InfluxDB with 7 days of made-up readings, indicators, risk levels, alerts and sensor status, so the dashboards can be built before real data arrives.
 Run it from the project folder: python influxdb/sample_data.py
 Running it again overwrites the same points and adds the newest ones."""
 
@@ -23,6 +23,10 @@ SHOWCASES = {
     "sc-08": ("room-03", "drawings", 51, 0.1),
 }
 ROOMS = ["room-01", "room-02", "room-03"]
+
+# This showcase stops sending 2 hours (in seconds) before the end, to test the offline display.
+OFFLINE_NODE = "sc-07"
+OFFLINE_TIME = 2 * 3600
 
 # Lowest and highest humidity (%) for each material, from table 2 of our proposal.
 RH_LIMITS = {"drawings": (45, 60), "textiles": (30, 50), "metals": (0, 50)}
@@ -111,6 +115,15 @@ def risk_level(rh, material):
     return 0
 
 
+def alert_values(risk_before, risk_now):
+    """Return a humidity alert: 1 when it starts, 0 when it is solved, or nothing when nothing changed."""
+    was_bad = risk_before >= 2
+    is_bad = risk_now >= 2
+    if was_bad == is_bad:
+        return {}
+    return {"rh": 1 if is_bad else 0}
+
+
 def to_lines(measurement, ts, room, node, values, material=None):
     """Return one line of InfluxDB text per quantity. Readings get a little sensor noise."""
     tags = f"domain=heritage,site=museum-aq,room={room},node={node}"
@@ -124,21 +137,35 @@ def to_lines(measurement, ts, room, node, values, material=None):
     return lines
 
 
+def showcase_lines(ts, node):
+    """Return the readings, indicators, risk level and alert of one showcase."""
+    room, material, usual_rh, follow = SHOWCASES[node]
+    values = showcase_values(ts, usual_rh, follow)
+    values_before = showcase_values(ts - STEP, usual_rh, follow)
+    risk = risk_level(values["rh"], material)
+    risk_before = risk_level(values_before["rh"], material)
+    lines = to_lines("reading", ts, room, node, values, material)
+    lines += to_lines("indicator", ts, room, node, indicator_values(ts, usual_rh, follow), material)
+    lines += to_lines("risk", ts, room, node, {"level": risk}, material)
+    lines += to_lines("alert", ts, room, node, alert_values(risk_before, risk), material)
+    return lines
+
+
 def make_data():
     """Return the data of all nodes for the last DAYS days, as lines of InfluxDB text."""
     end = int(time.time()) // STEP * STEP
     lines = []
     for ts in range(end - DAYS * 86400, end + 1, STEP):
         lines += to_lines("reading", ts, "outdoor", "station", outdoor_values(ts))
+        lines += to_lines("status", ts, "outdoor", "station", {"online": 1})
         for room in ROOMS:
             lines += to_lines("reading", ts, room, "ambient", room_values(ts))
-        for node, (room, material, usual_rh, follow) in SHOWCASES.items():
-            values = showcase_values(ts, usual_rh, follow)
-            indicators = indicator_values(ts, usual_rh, follow)
-            risk = {"level": risk_level(values["rh"], material)}
-            lines += to_lines("reading", ts, room, node, values, material)
-            lines += to_lines("indicator", ts, room, node, indicators, material)
-            lines += to_lines("risk", ts, room, node, risk, material)
+            lines += to_lines("status", ts, room, "ambient", {"online": 1})
+        for node, (room, material, _, _) in SHOWCASES.items():
+            online = node != OFFLINE_NODE or ts <= end - OFFLINE_TIME
+            lines += to_lines("status", ts, room, node, {"online": int(online)}, material)
+            if online:
+                lines += showcase_lines(ts, node)
     return lines
 
 
