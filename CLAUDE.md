@@ -25,7 +25,7 @@ The project ends with an oral exam, and each of us must be able to explain the c
 | C | Database, all dashboards, settings page | `influxdb/`, `grafana/`, `settings-page/` |
 
 - Edit only the folders of your part, and only your own service in `docker-compose.yml`. If another part has to change, tell its owner.
-- Use one branch per part (`part-a`, `part-b`, `part-c`) and merge it by pull request after each finished subtask. A reviews B, B reviews C, C reviews A.
+- Use one branch per task group in the time plan (such as `c2-grafana` for C2.1 and C2.2) and merge it by pull request. A reviews B, B reviews C, C reviews A.
 - Write commit messages like `feat(mosquitto): add persistent MQTT broker to Docker Compose`.
 - Passwords and tokens go only in `.env`, which git ignores. List their names in `.env.example`.
 - When you build or change something, update the README and this file in the same pull request. Keep the README short, simple and easy for people to read. Details go in this file.
