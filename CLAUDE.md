@@ -59,6 +59,8 @@ InfluxDB reads its user, password, organisation, bucket and token from `.env` on
 
 ## Shared formats
 
+### In MQTT
+
 Every topic starts with `heritage/<site>/<room>/<node>/`, for example `heritage/museum-aq/room-01/sc-02/data/rh`.
 
 | Rest of the topic | Message |
@@ -72,6 +74,23 @@ Every topic starts with `heritage/<site>/<room>/<node>/`, for example `heritage/
 
 - **Nodes:** showcases are `sc-01`, `sc-02` and so on, the room's own sensors are `ambient`, and the weather station is `outdoor/station`.
 - **Quantities:** `temp` (°C), `rh` (%), `lux` (lx), `uv` (µW/lm), `visitors` (persons). Times are in UTC.
-- **InfluxDB:** bucket `museum`, measurements `reading`, `indicator`, `risk`, `alert` and `status`, field `value`, tags `domain`, `room`, `node`, `quantity` and, for showcases, `material`. For `indicator`, `quantity` is `dew_point` (°C), `temp_change` (°C), `rh_change` (%) or `light_dose` (lx·h). For `risk` it is `level`: 0 good, 1 watch, 2 at risk or 3 critical.
+
+### In InfluxDB
+
+Everything is in the bucket `museum`. One row is one number, for example:
+
+```
+reading,domain=heritage,site=museum-aq,room=room-02,node=sc-05,material=textiles,quantity=rh value=44.59
+```
+
+- **Tags:** `domain`, `site`, `room`, `node`, `quantity` and, for showcases, `material`.
+- **Field:** always `value`.
+
+| Measurement | `quantity` | Written by |
+|---|---|---|
+| `reading` | the quantities above | A |
+| `indicator` | `dew_point` (°C), `temp_change` (°C), `rh_change` (%), `light_dose` (lx·h) | B |
+| `risk` | `level`: 0 good, 1 watch, 2 at risk, 3 critical | B |
+| `alert`, `status` | not decided yet | B |
 
 Not decided yet, so ask the team: when a reading counts as "watch" or "critical", the yearly light limits, the trend window, the sampling rate, and the versions of Node-RED and Grafana.

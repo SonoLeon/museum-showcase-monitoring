@@ -113,7 +113,7 @@ def risk_level(rh, material):
 
 def to_lines(measurement, ts, room, node, values, material=None):
     """Return one line of InfluxDB text per quantity. Readings get a little sensor noise."""
-    tags = f"domain=heritage,room={room},node={node}"
+    tags = f"domain=heritage,site=museum-aq,room={room},node={node}"
     if material:
         tags += f",material={material}"
     lines = []
