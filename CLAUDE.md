@@ -32,12 +32,13 @@ The project ends with an oral exam, and each of us must be able to explain the c
 
 ## Current state
 
-The repo has only a basic Mosquitto setup, without logins (its comments call them "step 7"), and an InfluxDB 2 container that sets itself up from `.env`. Nothing writes to it yet. [README.md](README.md) says how to start them. There is no code to build, lint or test.
+The repo has only a basic Mosquitto setup, without logins (its comments call them "step 7"), and an InfluxDB 2 container that sets itself up from `.env`. Only the sample data script writes to it, so the dashboards can be built early. [README.md](README.md) says how to start them. There are no tests yet.
 
 ```bash
 docker compose logs -f mosquitto    # follow the broker's log
 docker compose restart mosquitto    # apply a change in mosquitto.conf
 docker compose down -v              # stop and delete the stored data
+python influxdb/sample_data.py      # fill InfluxDB with made-up data
 ```
 
 InfluxDB reads its user, password, organisation, bucket and token from `.env` only on the first start. To change them later, delete its volume, which also deletes the data.
@@ -71,6 +72,6 @@ Every topic starts with `heritage/<site>/<room>/<node>/`, for example `heritage/
 
 - **Nodes:** showcases are `sc-01`, `sc-02` and so on, the room's own sensors are `ambient`, and the weather station is `outdoor/station`.
 - **Quantities:** `temp` (°C), `rh` (%), `lux` (lx), `uv` (µW/lm), `visitors` (persons). Times are in UTC.
-- **InfluxDB:** bucket `museum`, measurements `reading`, `indicator`, `risk`, `alert` and `status`, field `value`, tags `domain`, `site`, `room`, `node`, `quantity` and `material`. The risk level is 0 good, 1 watch, 2 at risk or 3 critical.
+- **InfluxDB:** bucket `museum`, measurements `reading`, `indicator`, `risk`, `alert` and `status`, field `value`, tags `domain`, `room`, `node`, `quantity` and, for showcases, `material`. For `indicator`, `quantity` is `dew_point` (°C), `temp_change` (°C), `rh_change` (%) or `light_dose` (lx·h). For `risk` it is `level`: 0 good, 1 watch, 2 at risk or 3 critical.
 
 Not decided yet, so ask the team: when a reading counts as "watch" or "critical", the yearly light limits, the trend window, the sampling rate, and the versions of Node-RED and Grafana.
