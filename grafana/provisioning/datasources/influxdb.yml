@@ -1,0 +1,16 @@
+# Connects Grafana to our InfluxDB when it starts, so nobody has to do it by hand.
+# The $ values come from .env, through docker-compose.yml.
+apiVersion: 1
+
+datasources:
+  - name: InfluxDB
+    uid: influxdb
+    type: influxdb
+    url: http://influxdb:8086
+    isDefault: true
+    jsonData:
+      version: Flux
+      organization: $INFLUXDB_ORG
+      defaultBucket: $INFLUXDB_BUCKET
+    secureJsonData:
+      token: $INFLUXDB_TOKEN
