@@ -12,7 +12,7 @@ By Leonardo Pastorelli, Leire Toledano, and Matin Moradi, for the course Softwar
 
 ![The simulator and the settings page send messages to Mosquitto. Node-RED processes them, stores the results in InfluxDB for Grafana, and sends alerts by Telegram and e-mail.](docs/architecture.svg)
 
-**This is mostly still a plan.** So far the repo has only a basic Mosquitto and InfluxDB setup.
+**This is mostly still a plan.** So far the repo has only a basic setup of Mosquitto, InfluxDB and Grafana.
 
 | Part | What it does | State |
 |---|---|---|
@@ -20,24 +20,27 @@ By Leonardo Pastorelli, Leire Toledano, and Matin Moradi, for the course Softwar
 | Simulator | Plays the rooms, showcases and outdoor weather | Planned |
 | Node-RED | Checks the data, calculates the risk level, sends alerts | Planned |
 | InfluxDB | Stores all readings | Basic setup |
-| Grafana | Shows the dashboards | Planned |
+| Grafana | Shows the dashboards | Basic setup |
 | Settings page | Changes limits while the system is running | Planned |
 
 When a part works, change its state to "Built".
 
 ## How to run
 
-1. Copy `.env.example` to a new file called `.env`, and fill in your own password and token. Git ignores this file, so they stay on your computer.
-2. Start [Docker Desktop](https://www.docker.com/products/docker-desktop/), then run this in the project folder. For now, it starts only Mosquitto and InfluxDB.
+1. Copy `.env.example` to a new file called `.env`, and fill in your own passwords and token. Git ignores this file, so they stay on your computer.
+2. Start [Docker Desktop](https://www.docker.com/products/docker-desktop/), then run this in the project folder. For now, it starts only Mosquitto, InfluxDB and Grafana.
 
 ```bash
 docker compose up -d    # start
 docker compose down     # stop
 ```
 
-To look at the database, open http://localhost:8086 and log in with the user name and password from your `.env`.
+Open these pages and log in with the user names and passwords from your `.env`:
 
-To fill it with 7 days of made-up data, run `python influxdb/sample_data.py`.
+- **Dashboards (Grafana):** http://localhost:3030
+- **Database (InfluxDB):** http://localhost:8086
+
+To fill the database with 7 days of made-up data, run `python influxdb/sample_data.py`.
 
 ## More details
 
