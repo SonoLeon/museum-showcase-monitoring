@@ -1,4 +1,5 @@
-#base image
+# Builds the simulator's image: Python, its MQTT library and our script,
+# so it runs the same way on every computer. Used by docker-compose.yml.
 FROM python:3.12.16-slim
 
 WORKDIR /app

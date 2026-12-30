@@ -36,7 +36,7 @@ def utc_now_iso() -> str:
 
 
 def read_value() -> float:
-    """Current sensor reading (random for now; step 6 replaces this with the model)."""
+    """Current humidity in % (random for now; step 6 replaces this with the model)."""
     return round(random.uniform(45.0, 55.0), 1)
 
 
@@ -70,6 +70,7 @@ def on_disconnect(client, userdata, flags, reason_code, properties):
 
 # --- Main ---------------------------------------------------------------------
 def main() -> None:
+    """Connect to the broker and publish a reading every PUBLISH_INTERVAL_S seconds, until stopped."""
     # "docker stop" sends SIGTERM: handle it like Ctrl+C, so the finally block runs
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"sim-{NODE}")
