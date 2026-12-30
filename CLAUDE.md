@@ -20,9 +20,9 @@ The project ends with an oral exam, and each of us must be able to explain the c
 
 | Part | Covers | Folders |
 |---|---|---|
-| A | Configuration file, simulator, settings page | `config/`, `simulator/`, `settings-page/` |
-| B | Node-RED: indicators, risk level, alerts | `node-red/` |
-| C | Docker, broker, database, dashboards, logins | `mosquitto/`, `influxdb/`, `grafana/` |
+| A | Docker, broker and its logins, simulator, Node-RED: receive, check and save the readings | `mosquitto/`, `simulator/`, `node-red/receive/` |
+| B | Configuration file, Node-RED: indicators, risk level, alerts by Telegram and e-mail | `config/`, `node-red/analyse/` |
+| C | Database, all dashboards, settings page | `influxdb/`, `grafana/`, `settings-page/` |
 
 - Edit only the folders of your part, and only your own service in `docker-compose.yml`. If another part has to change, tell its owner.
 - Use one branch per subtask and merge it by pull request. A reviews B, B reviews C, C reviews A.
@@ -32,13 +32,15 @@ The project ends with an oral exam, and each of us must be able to explain the c
 
 ## Current state
 
-Nothing is built yet. The repo has only a basic Mosquitto setup, without logins (its comments call them "step 7"). [README.md](README.md) says how to start it. There is no code to build, lint or test.
+The repo has only a basic Mosquitto setup, without logins (its comments call them "step 7"), and an InfluxDB 2 container that sets itself up from `.env`. Nothing writes to it yet. [README.md](README.md) says how to start them. There is no code to build, lint or test.
 
 ```bash
 docker compose logs -f mosquitto    # follow the broker's log
 docker compose restart mosquitto    # apply a change in mosquitto.conf
 docker compose down -v              # stop and delete the stored data
 ```
+
+InfluxDB reads its user, password, organisation, bucket and token from `.env` only on the first start. To change them later, delete its volume, which also deletes the data.
 
 ## Architecture
 
@@ -47,10 +49,11 @@ docker compose down -v              # stop and delete the stored data
 - All readings travel over MQTT. Only Node-RED processes them and writes to InfluxDB. Grafana only reads from it.
 - `config/museum.yaml` will list the rooms, the showcases and the limits of each material (UNI 10829, see our proposal). A new showcase must need no code change.
 - The settings page sends new limits and sampling rates over MQTT, so nothing has to restart.
-- Node-RED calculates the daily change, light dose, dew point and risk level, where the worst reading decides. It sends one alert per incident, with domain, sensor, location and condition.
+- Node-RED runs as two containers, so A and B never edit the same flow file. `receive` checks and saves the readings, then publishes the good ones on `checked/`. `analyse` reads those and does the rest.
+- `analyse` calculates the daily change, light dose, dew point and risk level, where the worst reading decides. It sends one alert per incident, with domain, sensor, location and condition.
 - Later we add a humidity trend warning and the seal check: if a showcase follows its room, the seal is failing.
 - Each sensor node has its own MQTT connection, because the broker can send only one "offline" message per connection.
-- All clients use QoS 1. Node-RED connects with a fixed client ID and without a clean session, so the broker keeps its messages while it is down.
+- All clients use QoS 1. Each Node-RED connects with its own fixed client ID and without a clean session, so the broker keeps the messages while one is down.
 - Calculations use the time in the message, not the time of arrival, because the simulator starts by replaying 7 days of history. Replayed readings cause no alerts.
 
 ## Shared formats
@@ -60,6 +63,7 @@ Every topic starts with `heritage/<site>/<room>/<node>/`, for example `heritage/
 | Rest of the topic | Message |
 |---|---|
 | `data/<quantity>` | `{"id": "museum-aq/room-01/sc-02/rh", "ts": "2026-12-28T10:15:00Z", "value": 52.4, "unit": "%"}` |
+| `checked/<quantity>` | The same message, only for readings that passed the checks |
 | `status` (retained) | `online` or `offline` |
 | `config/thresholds` (retained) | `{"rh": {"min": 45, "max": 60}, "temp": {"min": 19, "max": 24}}` |
 | `config/sampling` (retained) | `{"seconds": 30}` |
@@ -69,4 +73,4 @@ Every topic starts with `heritage/<site>/<room>/<node>/`, for example `heritage/
 - **Quantities:** `temp` (°C), `rh` (%), `lux` (lx), `uv` (µW/lm), `visitors` (persons). Times are in UTC.
 - **InfluxDB:** bucket `museum`, measurements `reading`, `indicator`, `risk`, `alert` and `status`, field `value`, tags `domain`, `site`, `room`, `node`, `quantity` and `material`. The risk level is 0 good, 1 watch, 2 at risk or 3 critical.
 
-Not decided yet, so ask the team: when a reading counts as "watch" or "critical", the yearly light limits, the trend window, the sampling rate, and the versions of InfluxDB, Node-RED and Grafana.
+Not decided yet, so ask the team: when a reading counts as "watch" or "critical", the yearly light limits, the trend window, the sampling rate, and the versions of Node-RED and Grafana.
