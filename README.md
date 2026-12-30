@@ -37,6 +37,8 @@ docker compose down     # stop
 
 To look at the database, open http://localhost:8086 and log in with the user name and password from your `.env`.
 
+To fill it with 7 days of made-up data, run `python influxdb/sample_data.py`.
+
 ## More details
 
 Coding rules, teamwork and message formats are in [CLAUDE.md](CLAUDE.md).

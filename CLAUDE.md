@@ -25,19 +25,20 @@ The project ends with an oral exam, and each of us must be able to explain the c
 | C | Database, all dashboards, settings page | `influxdb/`, `grafana/`, `settings-page/` |
 
 - Edit only the folders of your part, and only your own service in `docker-compose.yml`. If another part has to change, tell its owner.
-- Use one branch per subtask and merge it by pull request. A reviews B, B reviews C, C reviews A.
+- Use one branch per task group in the time plan (such as `c2-grafana` for C2.1 and C2.2) and merge it by pull request. A reviews B, B reviews C, C reviews A.
 - Write commit messages like `feat(mosquitto): add persistent MQTT broker to Docker Compose`.
 - Passwords and tokens go only in `.env`, which git ignores. List their names in `.env.example`.
 - When you build or change something, update the README and this file in the same pull request. Keep the README short, simple and easy for people to read. Details go in this file.
 
 ## Current state
 
-The repo has only a basic Mosquitto setup, without logins (its comments call them "step 7"), and an InfluxDB 2 container that sets itself up from `.env`. Nothing writes to it yet. [README.md](README.md) says how to start them. There is no code to build, lint or test.
+The repo has only a basic Mosquitto setup, without logins (its comments call them "step 7"), and an InfluxDB 2 container that sets itself up from `.env`. Only the sample data script writes to it, so the dashboards can be built early. [README.md](README.md) says how to start them. There are no tests yet.
 
 ```bash
 docker compose logs -f mosquitto    # follow the broker's log
 docker compose restart mosquitto    # apply a change in mosquitto.conf
 docker compose down -v              # stop and delete the stored data
+python influxdb/sample_data.py      # fill InfluxDB with made-up data
 ```
 
 InfluxDB reads its user, password, organisation, bucket and token from `.env` only on the first start. To change them later, delete its volume, which also deletes the data.
@@ -58,6 +59,8 @@ InfluxDB reads its user, password, organisation, bucket and token from `.env` on
 
 ## Shared formats
 
+### In MQTT
+
 Every topic starts with `heritage/<site>/<room>/<node>/`, for example `heritage/museum-aq/room-01/sc-02/data/rh`.
 
 | Rest of the topic | Message |
@@ -71,6 +74,24 @@ Every topic starts with `heritage/<site>/<room>/<node>/`, for example `heritage/
 
 - **Nodes:** showcases are `sc-01`, `sc-02` and so on, the room's own sensors are `ambient`, and the weather station is `outdoor/station`.
 - **Quantities:** `temp` (°C), `rh` (%), `lux` (lx), `uv` (µW/lm), `visitors` (persons). Times are in UTC.
-- **InfluxDB:** bucket `museum`, measurements `reading`, `indicator`, `risk`, `alert` and `status`, field `value`, tags `domain`, `site`, `room`, `node`, `quantity` and `material`. The risk level is 0 good, 1 watch, 2 at risk or 3 critical.
+
+### In InfluxDB
+
+Everything is in the bucket `museum`. One row is one number, for example:
+
+```
+reading,domain=heritage,site=museum-aq,room=room-02,node=sc-05,material=textiles,quantity=rh value=44.59
+```
+
+- **Tags:** `domain`, `site`, `room`, `node`, `quantity` and, for showcases, `material`.
+- **Field:** always `value`.
+
+| Measurement | `quantity` | Written by |
+|---|---|---|
+| `reading` | the quantities above | A |
+| `indicator` | `dew_point` (°C), `temp_change` (°C), `rh_change` (%), `light_dose` (lx·h) | B |
+| `risk` | `level`: 0 good, 1 watch, 2 at risk, 3 critical | B |
+| `alert` | the quantity that is wrong: 1 when the alert starts, 0 when it is solved | B |
+| `status` | `online`: 1 online, 0 offline | B |
 
 Not decided yet, so ask the team: when a reading counts as "watch" or "critical", the yearly light limits, the trend window, the sampling rate, and the versions of Node-RED and Grafana.
