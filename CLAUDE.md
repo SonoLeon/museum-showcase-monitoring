@@ -32,11 +32,14 @@ The project ends with an oral exam, and each of us must be able to explain the c
 
 ## Current state
 
-The repo has only a basic Mosquitto setup, without logins (its comments call them "step 7"), an InfluxDB 2 container that sets itself up from `.env`, and a Grafana container that connects to it. Only the sample data script writes to InfluxDB, so the dashboards can be built early. [README.md](README.md) says how to start them. There are no tests yet.
+The repo has only a basic Mosquitto setup, without logins (its comments call them "step 7"), a minimal simulator, an InfluxDB 2 container that sets itself up from `.env`, and a Grafana container that connects to it. Only the sample data script writes to InfluxDB, so the dashboards can be built early. [README.md](README.md) says how to start them. There are no tests yet.
+
+The simulator plays one sensor for now: a random humidity for `sc-01` in `room-01`, every 5 seconds. It already has the parts that will stay: QoS 1, `online` and `offline` status, automatic reconnection and a clean stop. Its messages also carry `seq`, a counter that shows when a reading is missing.
 
 ```bash
 docker compose logs -f mosquitto    # follow the broker's log
 docker compose restart mosquitto    # apply a change in mosquitto.conf
+docker compose up -d --build simulator  # apply a change in simulator/
 docker compose down -v              # stop and delete the stored data
 python influxdb/sample_data.py      # fill InfluxDB with made-up data
 docker compose restart grafana      # load new or changed dashboard files
@@ -97,4 +100,4 @@ reading,domain=heritage,site=museum-aq,room=room-02,node=sc-05,material=textiles
 | `alert` | the quantity that is wrong: 1 when the alert starts, 0 when it is solved | B |
 | `status` | `online`: 1 online, 0 offline | B |
 
-Not decided yet, so ask the team: when a reading counts as "watch" or "critical", the yearly light limits, the trend window, the sampling rate, and the version of Node-RED.
+Not decided yet, so ask the team: whether every reading keeps the `seq` counter, when a reading counts as "watch" or "critical", the yearly light limits, the trend window, the sampling rate, and the version of Node-RED.
