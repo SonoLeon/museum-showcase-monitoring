@@ -24,6 +24,25 @@ services:
     volumes:
       - influxdb-data:/var/lib/influxdb2
 
+  grafana:
+    image: grafana/grafana:13.4.1
+    restart: unless-stopped
+    ports:
+      # Not 3000 outside, because Windows sometimes reserves that port.
+      - "3030:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_USERNAME}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD}
+      INFLUXDB_ORG: ${INFLUXDB_ORG}
+      INFLUXDB_BUCKET: ${INFLUXDB_BUCKET}
+      INFLUXDB_TOKEN: ${INFLUXDB_ADMIN_TOKEN}
+    volumes:
+      - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+
 volumes:
   mosquitto-data:
   influxdb-data:
+  grafana-data:
