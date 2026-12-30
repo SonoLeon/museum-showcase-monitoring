@@ -43,7 +43,7 @@ def read_value() -> float:
 def build_payload(value: float, seq: int) -> str:
     """JSON string with the following fields: id, value, unit, ts, seq."""
     return json.dumps({
-        "id": f"{NODE}-{QUANTITY}",
+        "id": f"{SITE}/{ROOM}/{NODE}/{QUANTITY}",
         "value": value,
         "unit": UNIT,
         "ts": utc_now_iso(),
