@@ -12,12 +12,12 @@ By Leonardo Pastorelli, Leire Toledano, and Matin Moradi, for the course Softwar
 
 ![The simulator and the settings page send messages to Mosquitto. Node-RED processes them, stores the results in InfluxDB for Grafana, and sends alerts by Telegram and e-mail.](docs/architecture.svg)
 
-**This is mostly still a plan.** So far the repo has only a basic setup of Mosquitto, InfluxDB and Grafana.
+**This is mostly still a plan.** So far the repo has only a basic setup of Mosquitto, the simulator, InfluxDB and Grafana.
 
 | Part | What it does | State |
 |---|---|---|
 | Mosquitto | Passes messages between the services (MQTT) | Basic setup |
-| Simulator | Plays the rooms, showcases and outdoor weather | Planned |
+| Simulator | Plays the rooms, showcases and outdoor weather | Basic setup |
 | Node-RED | Checks the data, calculates the risk level, sends alerts | Planned |
 | InfluxDB | Stores all readings | Basic setup |
 | Grafana | Shows the dashboards | Basic setup |
@@ -28,7 +28,7 @@ When a part works, change its state to "Built".
 ## How to run
 
 1. Copy `.env.example` to a new file called `.env`, and fill in your own passwords and token. Git ignores this file, so they stay on your computer.
-2. Start [Docker Desktop](https://www.docker.com/products/docker-desktop/), then run this in the project folder. For now, it starts only Mosquitto, InfluxDB and Grafana.
+2. Start [Docker Desktop](https://www.docker.com/products/docker-desktop/), then run this in the project folder. For now, it starts only Mosquitto, the simulator, InfluxDB and Grafana.
 
 ```bash
 docker compose up -d    # start

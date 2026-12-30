@@ -8,6 +8,15 @@ services:
       - ./mosquitto/config:/mosquitto/config:ro
       - mosquitto-data:/mosquitto/data
 
+  simulator:
+    build: ./simulator
+    restart: unless-stopped
+    environment:
+      MQTT_HOST: mosquitto
+      PUBLISH_INTERVAL_S: 5
+    depends_on:
+      - mosquitto
+
   influxdb:
     image: influxdb:2.10.3-alpine
     restart: unless-stopped
