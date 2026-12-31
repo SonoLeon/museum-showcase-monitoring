@@ -4,7 +4,7 @@ An IoT system that watches the climate inside museum showcases. It measures temp
 
 The key idea is to compare each showcase with its room. A good showcase keeps its humidity stable even when the room changes. If the inside starts to follow the room, the seal is probably failing.
 
-The museum is simulated, so you need no hardware.
+The museum is simulated, so you need no hardware. The simulated rooms change with the time of day and the visitors, and each showcase follows its room slowly.
 
 By Leonardo Pastorelli, Leire Toledano, and Matin Moradi, for the course Software Engineering for the Internet of Things (University of L'Aquila, 2026–2027).
 
@@ -42,7 +42,7 @@ Open these pages and log in with the user names and passwords from your `.env`:
 
 To fill the database with 7 days of made-up data, run `python influxdb/sample_data.py`.
 
-The rooms, the showcases and the limits of each material are in [config/museum.yaml](config/museum.yaml). To add a showcase, write it under its room and run `docker compose restart simulator`.
+The rooms, the showcases and the limits of each material are in [config/museum.yaml](config/museum.yaml). To add a showcase with one of these materials, write it under its room and run `docker compose restart simulator`.
 
 ## More details
 

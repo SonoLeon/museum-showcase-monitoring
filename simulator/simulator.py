@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 
 import paho.mqtt.client as mqtt
 
+import climate
 import museum
 
 MQTT_HOST = os.getenv("MQTT_HOST", "mosquitto")
@@ -19,9 +20,8 @@ MQTT_PORT = int(os.getenv("MQTT_PORT", "1883"))
 PUBLISH_INTERVAL_S = float(os.getenv("PUBLISH_INTERVAL_S", "5"))
 
 UNITS = {"temp": "°C", "rh": "%", "lux": "lx", "uv": "µW/lm", "visitors": "persons"}
-# Lowest and highest random value that a sensor produces, in the units above.
-# Only until the realistic model replaces them; they are not the limits in museum.yaml.
-RANDOM_RANGES = {"temp": (19, 24), "rh": (45, 55), "lux": (0, 50), "uv": (0, 75), "visitors": (0, 20)}
+# The largest error of a sensor, in the units above. The other quantities have no error.
+SENSOR_ERROR = {"temp": 0.05, "rh": 0.1}
 
 
 def utc_now_iso() -> str:
@@ -29,20 +29,22 @@ def utc_now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
-def read_value(quantity: str) -> int:
-    """Return a random value for this quantity, in its unit from UNITS."""
-    low, high = RANDOM_RANGES[quantity]
-    return random.randint(low, high)
+def add_sensor_error(quantity: str, value: float) -> float:
+    """Return the value as a real sensor reads it: with a small error and 2 decimals, in its unit from UNITS."""
+    error = SENSOR_ERROR.get(quantity, 0)
+    return round(value + random.uniform(-error, error), 2)
 
 
 class SensorNode:
     """One simulated node, with its own MQTT connection and message counter."""
 
-    def __init__(self, site: str, room: str, name: str, quantities: list):
-        """Prepare the MQTT client of this node, without connecting yet."""
+    def __init__(self, site: str, room: str, name: str, quantities: list, material: str | None):
+        """Prepare the MQTT client of this node, without connecting yet. Only showcases have a material."""
         self.id = f"{site}/{room}/{name}"
         self.topic = f"heritage/{self.id}"
         self.quantities = quantities
+        self.room = room
+        self.showcase = climate.Showcase(material) if material else None
         self.seq = 0
         # The room is part of the client ID, because every room has a node called "ambient"
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"sim-{room}-{name}")
@@ -69,13 +71,26 @@ class SensorNode:
         self.client.connect_async(MQTT_HOST, MQTT_PORT, keepalive=30)
         self.client.loop_start()
 
+    def read_climate(self) -> dict:
+        """Return the value of each quantity at this node now, in its unit from UNITS."""
+        ts = time.time()
+        if self.room == "outdoor":
+            return climate.outdoor_climate(ts)
+        room = climate.room_climate(self.room, ts)
+        if self.showcase is None:
+            return room
+        self.showcase.update(room, PUBLISH_INTERVAL_S / 3600)
+        light = climate.showcase_light(ts)
+        return {"temp": self.showcase.temp, "rh": self.showcase.rh, "lux": light["lux"], "uv": light["uv"]}
+
     def publish_readings(self):
         """Publish one reading for each quantity of this node."""
         self.seq += 1
+        values = self.read_climate()
         for quantity in self.quantities:
             payload = json.dumps({
                 "id": f"{self.id}/{quantity}",
-                "value": read_value(quantity),
+                "value": add_sensor_error(quantity, values[quantity]),
                 "unit": UNITS[quantity],
                 "ts": utc_now_iso(),
                 "seq": self.seq,
@@ -99,7 +114,7 @@ def main() -> None:
     config = museum.load_config()
     nodes = []
     for node in museum.list_nodes(config):
-        nodes.append(SensorNode(config["site"], node["room"], node["node"], node["quantities"]))
+        nodes.append(SensorNode(config["site"], node["room"], node["node"], node["quantities"], node.get("material")))
     for node in nodes:
         node.start()
     try:

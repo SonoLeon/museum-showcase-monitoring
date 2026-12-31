@@ -32,9 +32,15 @@ The project ends with an oral exam, and each of us must be able to explain the c
 
 ## Current state
 
-The repo has only a basic Mosquitto setup, without logins (its comments call them "step 7"), a simulator with random values, an InfluxDB 2 container that sets itself up from `.env`, and a Grafana container that connects to it. Only the sample data script writes to InfluxDB, so the dashboards can be built early. [README.md](README.md) says how to start them. There are no tests yet.
+The repo has only a basic Mosquitto setup, without logins (its comments call them "step 7"), a simulator with realistic values, an InfluxDB 2 container that sets itself up from `.env`, and a Grafana container that connects to it. Only the sample data script writes to InfluxDB, so the dashboards can be built early. [README.md](README.md) says how to start them. There are no tests yet.
 
-The simulator plays the whole museum: every 5 seconds, each node in `config/museum.yaml` publishes all its quantities. The values are still random, until the realistic model replaces them. `museum.py` turns the file into a list of nodes, and `simulator.py` starts one MQTT client for each. The parts that will stay are QoS 1, `online` and `offline` status, automatic reconnection and a clean stop. The messages also carry `seq`, a counter that shows when a reading is missing.
+The simulator plays the whole museum: every 5 seconds, each node in `config/museum.yaml` publishes all its quantities. It uses QoS 1, `online` and `offline` status, automatic reconnection and a clean stop. The messages also carry `seq`, a counter that shows when a reading is missing. It doesn't listen to `config/` and `cmd` messages or replay history yet.
+
+- `museum.py` turns the file into a list of nodes.
+- `climate.py` calculates the values. Outside and the rooms depend only on the time. A showcase moves slowly towards its room, so it remembers its last temperature and humidity, and a restart sets them back to the starting values. Silica gel keeps its humidity near the usual value of its material. The lamps are on from 9:00 to 18:00 UTC.
+- `simulator.py` starts one MQTT client for each node, and adds a small sensor error to the values.
+
+The numbers in the model are our estimates, not measurements. A new material needs its limits in `museum.yaml` and its humidity in `GEL_RH`, in `climate.py`.
 
 ```bash
 docker compose logs -f mosquitto    # follow the broker's log
@@ -43,6 +49,7 @@ docker compose up -d --build simulator  # apply a change in simulator/
 docker compose restart simulator    # apply a change in config/museum.yaml
 docker compose down -v              # stop and delete the stored data
 python influxdb/sample_data.py      # fill InfluxDB with made-up data
+python simulator/climate.py         # print examples of the simulated climate, without MQTT
 docker compose restart grafana      # load new or changed dashboard files
 ```
 

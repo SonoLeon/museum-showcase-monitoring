@@ -8,6 +8,6 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY museum.py simulator.py ./
+COPY climate.py museum.py simulator.py ./
 
 CMD ["python", "simulator.py"]
