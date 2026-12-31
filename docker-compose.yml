@@ -14,6 +14,8 @@ services:
     environment:
       MQTT_HOST: mosquitto
       PUBLISH_INTERVAL_S: 5
+    volumes:
+      - ./config:/app/config:ro
     depends_on:
       - mosquitto
 

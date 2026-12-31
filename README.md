@@ -42,6 +42,8 @@ Open these pages and log in with the user names and passwords from your `.env`:
 
 To fill the database with 7 days of made-up data, run `python influxdb/sample_data.py`.
 
+The rooms, the showcases and the limits of each material are in [config/museum.yaml](config/museum.yaml). To add a showcase, write it under its room and run `docker compose restart simulator`.
+
 ## More details
 
 Coding rules, teamwork and message formats are in [CLAUDE.md](CLAUDE.md).

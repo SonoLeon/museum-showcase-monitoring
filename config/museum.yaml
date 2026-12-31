@@ -1,0 +1,36 @@
+# Describes the museum: its rooms, its showcases and the limits of each material.
+# The simulator and Node-RED read it, so a new showcase needs no code change.
+
+site: museum-aq
+
+# Limits from table 2 of our proposal. A missing limit means "not relevant".
+# Units: temp in °C, rh in %, rh_change in % per day, lux in lx, uv in µW/lm.
+materials:
+  drawings:
+    temp: {min: 19, max: 24}
+    rh: {min: 45, max: 60}
+    rh_change: {max: 2}
+    lux: {max: 50}
+    uv: {max: 75}
+  textiles:
+    temp: {min: 19, max: 24}
+    rh: {min: 30, max: 50}
+    rh_change: {max: 6}
+    lux: {max: 50}
+    uv: {max: 75}
+  metals:
+    rh: {max: 50}
+
+# Each showcase: its name and the material inside. The simulator uses this to create the nodes
+rooms:
+  room-01:
+    sc-01: drawings
+    sc-02: drawings
+    sc-03: textiles
+  room-02:
+    sc-04: textiles
+    sc-05: textiles
+    sc-06: metals
+  room-03:
+    sc-07: metals
+    sc-08: drawings
