@@ -37,10 +37,10 @@ The repo has only a basic Mosquitto setup, without logins (its comments call the
 The simulator plays the whole museum: every 5 seconds, each node in `config/museum.yaml` publishes all its quantities. It uses QoS 1, `online` and `offline` status, automatic reconnection and a clean stop. The messages also carry `seq`, a counter that shows when a reading is missing. It doesn't listen to `config/` and `cmd` messages or replay history yet.
 
 - `museum.py` turns the file into a list of nodes.
-- `climate.py` calculates the values. Outside and the rooms depend only on the time. A showcase moves slowly towards its room, so it remembers its last temperature and humidity, and a restart sets them back to the starting values. Silica gel keeps its humidity near the usual value of its material. The lamps are on from 9:00 to 18:00 UTC.
+- `climate.py` calculates the values. Outside and the rooms depend only on the time. A showcase moves slowly towards its room, so it remembers its last temperature and humidity, and a restart sets them back to the starting values. Silica gel keeps its humidity near the middle of the limits of its material. The lamps are on during the opening hours.
 - `simulator.py` starts one MQTT client for each node, and adds a small sensor error to the values.
 
-The numbers in the model are our estimates, not measurements. A new material needs its limits in `museum.yaml` and its humidity in `GEL_RH`, in `climate.py`.
+The numbers in the model are our estimates, not measurements. The main ones are at the top of `climate.py`. A new material needs only its limits in `museum.yaml`. The simulator reads them only when it starts, to choose the silica gel, and never sends them.
 
 ```bash
 docker compose logs -f mosquitto    # follow the broker's log

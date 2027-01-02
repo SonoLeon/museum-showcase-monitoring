@@ -4,6 +4,7 @@
 site: museum-aq
 
 # Limits from table 2 of our proposal. A missing limit means "not relevant".
+# The simulator also uses the rh limits, to choose the silica gel of each showcase.
 # Units: temp in °C, rh in %, rh_change in % per day, lux in lx, uv in µW/lm.
 materials:
   drawings:
