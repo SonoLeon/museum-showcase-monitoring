@@ -8,3 +8,8 @@ __pycache__/
 
 # macOS Finder metadata, useless for the team
 .DS_Store
+
+# Node-RED generated dependencies and runtime files
+node-red/**/data/node_modules/
+node-red/**/data/*.log
+node-red/**/data/flows_cred.json
