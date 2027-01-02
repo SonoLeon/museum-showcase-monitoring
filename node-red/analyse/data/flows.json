@@ -1,0 +1,847 @@
+[
+    {
+        "id": "7e5976ebe770edce",
+        "type": "tab",
+        "label": "Museum Showcase Monitoring MQTT Input Test",
+        "disabled": false,
+        "info": "",
+        "env": []
+    },
+    {
+        "id": "66b0bbb5c5dfdf49",
+        "type": "mqtt-broker",
+        "name": "museum-mqtt",
+        "broker": "mosquitto",
+        "port": 1883,
+        "clientid": "",
+        "autoConnect": true,
+        "usetls": false,
+        "protocolVersion": 4,
+        "keepalive": 60,
+        "cleansession": true,
+        "autoUnsubscribe": true,
+        "birthTopic": "",
+        "birthQos": "0",
+        "birthRetain": "false",
+        "birthPayload": "",
+        "birthMsg": {},
+        "closeTopic": "",
+        "closeQos": "0",
+        "closeRetain": "false",
+        "closePayload": "",
+        "closeMsg": {},
+        "willTopic": "",
+        "willQos": "0",
+        "willRetain": "false",
+        "willPayload": "",
+        "willMsg": {},
+        "userProps": "",
+        "sessionExpiry": ""
+    },
+    {
+        "id": "34ac134cd0b550be",
+        "type": "influxdb",
+        "hostname": "127.0.0.1",
+        "port": 8086,
+        "protocol": "http",
+        "database": "database",
+        "name": "museum-influxdb",
+        "usetls": false,
+        "tls": "",
+        "influxdbVersion": "2.0",
+        "url": "http://influxdb:8086",
+        "timeout": 10,
+        "rejectUnauthorized": false
+    },
+    {
+        "id": "c8fbc0ad97dcb0f0",
+        "type": "function",
+        "z": "7e5976ebe770edce",
+        "name": "validate reading",
+        "func": "// Validate incoming museum sensor readings.\n// Valid messages go to output 1; rejected messages go to output 2.\n\nlet payload = msg.payload;\n\n// Parse JSON if the MQTT message arrives as a string.\nif (typeof payload === \"string\") {\n    try {\n        payload = JSON.parse(payload);\n    } catch (error) {\n        msg.validationReason = \"Invalid JSON\";\n        return [null, msg];\n    }\n}\n\n// Check that the payload is an object.\nif (payload === null || typeof payload !== \"object\" || Array.isArray(payload)) {\n    msg.validationReason = \"Payload must be a JSON object\";\n    return [null, msg];\n}\n\nmsg.payload = payload;\n\n// Check required fields.\nconst requiredFields = [\"id\", \"ts\", \"value\", \"unit\"];\n\nfor (const field of requiredFields) {\n    if (!Object.prototype.hasOwnProperty.call(payload, field)) {\n        msg.validationReason = \"Missing field: \" + field;\n        return [null, msg];\n    }\n}\n\n// Check the reading value.\nif (typeof payload.value !== \"number\" || !Number.isFinite(payload.value)) {\n    msg.validationReason = \"Value must be a valid number\";\n    return [null, msg];\n}\n\n// Check UTC timestamp format and actual calendar validity.\nconst utcFormat = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z$/;\n\nif (typeof payload.ts !== \"string\" || !utcFormat.test(payload.ts)) {\n    msg.validationReason = \"Invalid UTC timestamp format\";\n    return [null, msg];\n}\n\nconst timestamp = Date.parse(payload.ts);\nconst parsedDate = new Date(timestamp);\n\nif (!Number.isFinite(timestamp) ||\n    parsedDate.toISOString() !== payload.ts) {\n    msg.validationReason = \"Invalid UTC timestamp\";\n    return [null, msg];\n}\n\n// Reject timestamps more than 5 minutes into the future.\nif (timestamp > Date.now() + 5 * 60 * 1000) {\n    msg.validationReason = \"Timestamp is too far in the future\";\n    return [null, msg];\n}\n\n// Check topic structure and reading ID.\nconst parts = msg.topic.split(\"/\");\nconst dataIndex = parts.lastIndexOf(\"data\");\nconst quantity = parts[parts.length - 1];\n\nif (parts[0] !== \"heritage\" ||\n    dataIndex < 2 ||\n    dataIndex !== parts.length - 2) {\n    msg.validationReason = \"Invalid MQTT topic\";\n    return [null, msg];\n}\n\nconst expectedId = parts.slice(1, dataIndex)\n    .concat(quantity).join(\"/\");\n\nif (payload.id !== expectedId) {\n    msg.validationReason = \"Reading ID does not match MQTT topic\";\n    return [null, msg];\n}\n\n// Check the expected unit for each quantity.\nconst units = {\n    temp: \"°C\",\n    rh: \"%\",\n    lux: \"lx\",\n    uv: \"µW/lm\",\n    visitors: \"persons\"\n};\n\nif (!Object.prototype.hasOwnProperty.call(units, quantity)) {\n    msg.validationReason = \"Unknown measurement quantity\";\n    return [null, msg];\n}\n\nif (payload.unit !== units[quantity]) {\n    msg.validationReason = \"Incorrect unit for \" + quantity;\n    return [null, msg];\n}\n\n// Check physically impossible values.\nif (quantity === \"rh\" && (payload.value < 0 || payload.value > 100)) {\n    msg.validationReason = \"Humidity must be between 0 and 100%\";\n    return [null, msg];\n}\n\nif ((quantity === \"lux\" || quantity === \"uv\") && payload.value < 0) {\n    msg.validationReason = \"Light and UV values cannot be negative\";\n    return [null, msg];\n}\n\nif (quantity === \"visitors\" &&\n    (payload.value < 0 || !Number.isInteger(payload.value))) {\n    msg.validationReason = \"Visitor count must be a non-negative integer\";\n    return [null, msg];\n}\n\n// Check the optional sequence number.\nif (payload.seq !== undefined &&\n    (!Number.isSafeInteger(payload.seq) || payload.seq < 0)) {\n    msg.validationReason = \"Invalid sequence number\";\n    return [null, msg];\n}\n\n// Reject duplicate readings using their ID, sequence and timestamp.\nconst duplicateKey = payload.id + \":\" +\n    (payload.seq !== undefined ? payload.seq : \"\") + \":\" +\n    payload.ts;\n\nconst now = Date.now();\nconst seenReadings = global.get(\"seenReadings\") || {};\n\n// Remove duplicate records older than 10 minutes.\nfor (const [key, seenAt] of Object.entries(seenReadings)) {\n    if (now - seenAt > 10 * 60 * 1000) {\n        delete seenReadings[key];\n    }\n}\n\nif (Object.prototype.hasOwnProperty.call(seenReadings, duplicateKey)) {\n    global.set(\"seenReadings\", seenReadings);\n    msg.validationReason = \"Duplicate reading\";\n    return [null, msg];\n}\n\nseenReadings[duplicateKey] = now;\nglobal.set(\"seenReadings\", seenReadings);\n\n// The reading passed all checks.\nmsg.validationReason = \"Valid reading\";\nreturn [msg, null];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 320,
+        "y": 820,
+        "wires": [
+            [
+                "a519e07b1252a1f9",
+                "50eb5f827951ad64"
+            ],
+            [
+                "160aadb97cb68476"
+            ]
+        ],
+        "info": "Checks incoming museum sensor readings before they are stored or forwarded."
+    },
+    {
+        "id": "b57b875ee03186b3",
+        "type": "influxdb out",
+        "z": "7e5976ebe770edce",
+        "influxdb": "34ac134cd0b550be",
+        "name": "museum-reading",
+        "measurement": "reading",
+        "precision": "",
+        "retentionPolicy": "",
+        "database": "database",
+        "precisionV18FluxV20": "ms",
+        "retentionPolicyV18Flux": "",
+        "org": "museum-aq",
+        "bucket": "museum",
+        "x": 1270,
+        "y": 700,
+        "wires": []
+    },
+    {
+        "id": "a519e07b1252a1f9",
+        "type": "function",
+        "z": "7e5976ebe770edce",
+        "name": "influxdb reading prep",
+        "func": "// Convert a validated museum reading into an InfluxDB point.\n\nconst reading = msg.payload;\nconst parts = msg.topic.split(\"/\");\n\nconst dataIndex = parts.lastIndexOf(\"data\");\n\nconst site = parts[1];\nconst room = parts[2];\nconst nodeId = parts.slice(3, dataIndex).join(\"/\");\nconst quantity = parts[dataIndex + 1];\n\n// Get the showcase material from museum.yaml.\nconst config = global.get(\"museumConfig\");\n\nif (!config) {\n    node.error(\"Museum configuration has not been loaded\", msg);\n    return null;\n}\n\nconst material = config.rooms &&\n    config.rooms[room] &&\n    config.rooms[room][nodeId];\n\n// Create the InfluxDB measurement and tags.\nmsg.measurement = \"reading\";\n\nconst tags = {\n    domain: \"heritage\",\n    site: site,\n    room: room,\n    node: nodeId,\n    quantity: quantity\n};\n\n// Add material only when the node is a configured showcase.\nif (material) {\n    tags.material = material;\n}\n\nmsg.payload = [\n    {\n        value: reading.value\n    },\n    tags\n];\n\n// Preserve the original sensor timestamp.\nmsg.timestamp = new Date(reading.ts).getTime();\n\nreturn msg;\n",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [
+            {
+                "var": "YAML",
+                "module": "yaml"
+            }
+        ],
+        "x": 580,
+        "y": 700,
+        "wires": [
+            [
+                "b57b875ee03186b3"
+            ]
+        ],
+        "info": "Prepares validated museum sensor readings for storage in InfluxDB. It extracts sensor metadata (site, room, node and quantity) from the MQTT topic, structures the measurement into fields and tags, and preserves the original sensor timestamp."
+    },
+    {
+        "id": "284fc09bb3a84b53",
+        "type": "function",
+        "z": "7e5976ebe770edce",
+        "name": "load museum config",
+        "func": "// Load the museum configuration into global context.\n\ntry {\n    const config = YAML.parse(msg.payload);\n\n    global.set(\"museumConfig\", config);\n\n    node.status({\n        fill: \"green\",\n        shape: \"dot\",\n        text: \"Museum config loaded\"\n    });\n\n    return null;\n\n} catch (error) {\n    node.error(\"Could not load museum.yaml: \" + error.message);\n    return null;\n}",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [
+            {
+                "var": "YAML",
+                "module": "yaml"
+            }
+        ],
+        "x": 620,
+        "y": 460,
+        "wires": [
+            [
+                "29b42f3847d0a520"
+            ]
+        ]
+    },
+    {
+        "id": "424b6630c6ea8bd7",
+        "type": "inject",
+        "z": "7e5976ebe770edce",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": true,
+        "onceDelay": 0.1,
+        "topic": "",
+        "payload": "",
+        "payloadType": "date",
+        "x": 170,
+        "y": 460,
+        "wires": [
+            [
+                "9be32201608e3eb1"
+            ]
+        ]
+    },
+    {
+        "id": "3ed6553b7011cdbc",
+        "type": "comment",
+        "z": "7e5976ebe770edce",
+        "name": "Configuration Loader (.yaml)",
+        "info": "",
+        "x": 200,
+        "y": 380,
+        "wires": []
+    },
+    {
+        "id": "9be32201608e3eb1",
+        "type": "file in",
+        "z": "7e5976ebe770edce",
+        "name": "",
+        "filename": "/app/config/museum.yaml",
+        "filenameType": "str",
+        "format": "utf8",
+        "chunk": false,
+        "sendError": false,
+        "encoding": "none",
+        "allProps": false,
+        "x": 370,
+        "y": 460,
+        "wires": [
+            [
+                "284fc09bb3a84b53"
+            ]
+        ]
+    },
+    {
+        "id": "29b42f3847d0a520",
+        "type": "debug",
+        "z": "7e5976ebe770edce",
+        "name": "debug 1",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "false",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 820,
+        "y": 460,
+        "wires": []
+    },
+    {
+        "id": "50eb5f827951ad64",
+        "type": "function",
+        "z": "7e5976ebe770edce",
+        "name": "prepare checked reading",
+        "func": "// Republish a valid reading on the checked topic.\n\nconst marker = \"/data/\";\nconst index = msg.topic.lastIndexOf(marker);\n\nif (index === -1) {\n    node.error(\"Invalid reading topic: \" + msg.topic, msg);\n    return null;\n}\n\nmsg.topic =\n    msg.topic.substring(0, index) +\n    \"/checked/\" +\n    msg.topic.substring(index + marker.length);\n\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 590,
+        "y": 800,
+        "wires": [
+            [
+                "405a46f342513a28"
+            ]
+        ]
+    },
+    {
+        "id": "405a46f342513a28",
+        "type": "mqtt out",
+        "z": "7e5976ebe770edce",
+        "name": "",
+        "topic": "",
+        "qos": "1",
+        "retain": "false",
+        "respTopic": "",
+        "contentType": "",
+        "userProps": "",
+        "correl": "",
+        "expiry": "",
+        "broker": "66b0bbb5c5dfdf49",
+        "x": 770,
+        "y": 800,
+        "wires": []
+    },
+    {
+        "id": "59858f921b87a046",
+        "type": "mqtt in",
+        "z": "7e5976ebe770edce",
+        "name": "",
+        "topic": "heritage/#",
+        "qos": "1",
+        "datatype": "auto-detect",
+        "broker": "66b0bbb5c5dfdf49",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 780,
+        "y": 860,
+        "wires": [
+            [
+                "0b162b52840725b0"
+            ]
+        ]
+    },
+    {
+        "id": "1dffe7a14b181b95",
+        "type": "comment",
+        "z": "7e5976ebe770edce",
+        "name": "A5.1 && A5.2",
+        "info": "**Receive the data (Node-RED)**\n\nOwn Node-RED container: subscribe to all readings, parse the JSON, check the required fields\nç\nSave valid readings in InfluxDB with all tags, retry if the database is down, and publish them again for Part B",
+        "x": 150,
+        "y": 660,
+        "wires": []
+    },
+    {
+        "id": "0b162b52840725b0",
+        "type": "debug",
+        "z": "7e5976ebe770edce",
+        "name": "checking /checked",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "payload",
+        "targetType": "msg",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 970,
+        "y": 860,
+        "wires": []
+    },
+    {
+        "id": "cbe40ba934385dd8",
+        "type": "catch",
+        "z": "7e5976ebe770edce",
+        "name": " retry if the database is down",
+        "scope": [
+            "b57b875ee03186b3"
+        ],
+        "uncaught": false,
+        "x": 620,
+        "y": 980,
+        "wires": [
+            [
+                "579a27ddee4ecd9b"
+            ]
+        ]
+    },
+    {
+        "id": "579a27ddee4ecd9b",
+        "type": "function",
+        "z": "7e5976ebe770edce",
+        "name": "prepare InfluxDB retr",
+        "func": "// Retry a failed InfluxDB write up to 5 times.\n\nmsg.retryCount = (msg.retryCount || 0) + 1;\n\nif (msg.retryCount <= 5) {\n    node.warn(\"Retrying InfluxDB write. Attempt \" + msg.retryCount);\n    return [msg, null];\n}\n\n// Stop retrying after 5 failed attempts.\nnode.error(\"InfluxDB write failed after 5 attempts\", msg);\nreturn [null, msg];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 860,
+        "y": 980,
+        "wires": [
+            [
+                "89938e299d96e784"
+            ],
+            [
+                "672ec20ce9a5eff2"
+            ]
+        ]
+    },
+    {
+        "id": "672ec20ce9a5eff2",
+        "type": "debug",
+        "z": "7e5976ebe770edce",
+        "name": "permanently failed msgs",
+        "active": false,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "true",
+        "targetType": "full",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 1150,
+        "y": 1020,
+        "wires": []
+    },
+    {
+        "id": "89938e299d96e784",
+        "type": "delay",
+        "z": "7e5976ebe770edce",
+        "name": "",
+        "pauseType": "delay",
+        "timeout": "2",
+        "timeoutUnits": "seconds",
+        "rate": "1",
+        "nbRateUnits": "1",
+        "rateUnits": "second",
+        "randomFirst": "1",
+        "randomLast": "5",
+        "randomUnits": "seconds",
+        "drop": false,
+        "allowrate": false,
+        "outputs": 1,
+        "x": 1100,
+        "y": 960,
+        "wires": [
+            [
+                "b57b875ee03186b3"
+            ]
+        ]
+    },
+    {
+        "id": "c5952bcba55ad9f4",
+        "type": "inject",
+        "z": "7e5976ebe770edce",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "heritage/museum-aq/room-02/sc-04/data/uv",
+        "payload": "{   \"id\": \"museum-aq/room-02/sc-04/uv\",   \"value\": -10,   \"unit\": \"µW/lm\",   \"ts\": \"2027-01-02T11:22:12.625Z\",   \"seq\": 1759 }",
+        "payloadType": "json",
+        "x": 210,
+        "y": 1200,
+        "wires": [
+            [
+                "324e54e01fd173fe"
+            ]
+        ]
+    },
+    {
+        "id": "324e54e01fd173fe",
+        "type": "function",
+        "z": "7e5976ebe770edce",
+        "name": "validate reading",
+        "func": "// Validate incoming museum sensor readings.\n// Valid messages go to output 1; rejected messages go to output 2.\n\nlet payload = msg.payload;\n\n// Parse JSON if the MQTT message arrives as a string.\nif (typeof payload === \"string\") {\n    try {\n        payload = JSON.parse(payload);\n    } catch (error) {\n        msg.validationReason = \"Invalid JSON\";\n        return [null, msg];\n    }\n}\n\n// Check that the payload is an object.\nif (payload === null || typeof payload !== \"object\" || Array.isArray(payload)) {\n    msg.validationReason = \"Payload must be a JSON object\";\n    return [null, msg];\n}\n\nmsg.payload = payload;\n\n// Check required fields.\nconst requiredFields = [\"id\", \"ts\", \"value\", \"unit\"];\n\nfor (const field of requiredFields) {\n    if (!Object.prototype.hasOwnProperty.call(payload, field)) {\n        msg.validationReason = \"Missing field: \" + field;\n        return [null, msg];\n    }\n}\n\n// Check the reading value.\nif (typeof payload.value !== \"number\" || !Number.isFinite(payload.value)) {\n    msg.validationReason = \"Value must be a valid number\";\n    return [null, msg];\n}\n\n// Check UTC timestamp format and actual calendar validity.\nconst utcFormat = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z$/;\n\nif (typeof payload.ts !== \"string\" || !utcFormat.test(payload.ts)) {\n    msg.validationReason = \"Invalid UTC timestamp format\";\n    return [null, msg];\n}\n\nconst timestamp = Date.parse(payload.ts);\nconst parsedDate = new Date(timestamp);\n\nif (!Number.isFinite(timestamp) ||\n    parsedDate.toISOString() !== payload.ts) {\n    msg.validationReason = \"Invalid UTC timestamp\";\n    return [null, msg];\n}\n\n// Reject timestamps more than 5 minutes into the future.\nif (timestamp > Date.now() + 5 * 60 * 1000) {\n    msg.validationReason = \"Timestamp is too far in the future\";\n    return [null, msg];\n}\n\n// Check topic structure and reading ID.\nconst parts = msg.topic.split(\"/\");\nconst dataIndex = parts.lastIndexOf(\"data\");\nconst quantity = parts[parts.length - 1];\n\nif (parts[0] !== \"heritage\" ||\n    dataIndex < 2 ||\n    dataIndex !== parts.length - 2) {\n    msg.validationReason = \"Invalid MQTT topic\";\n    return [null, msg];\n}\n\nconst expectedId = parts.slice(1, dataIndex)\n    .concat(quantity).join(\"/\");\n\nif (payload.id !== expectedId) {\n    msg.validationReason = \"Reading ID does not match MQTT topic\";\n    return [null, msg];\n}\n\n// Check the expected unit for each quantity.\nconst units = {\n    temp: \"°C\",\n    rh: \"%\",\n    lux: \"lx\",\n    uv: \"µW/lm\",\n    visitors: \"persons\"\n};\n\nif (!Object.prototype.hasOwnProperty.call(units, quantity)) {\n    msg.validationReason = \"Unknown measurement quantity\";\n    return [null, msg];\n}\n\nif (payload.unit !== units[quantity]) {\n    msg.validationReason = \"Incorrect unit for \" + quantity;\n    return [null, msg];\n}\n\n// Check physically impossible values.\nif (quantity === \"rh\" && (payload.value < 0 || payload.value > 100)) {\n    msg.validationReason = \"Humidity must be between 0 and 100%\";\n    return [null, msg];\n}\n\nif ((quantity === \"lux\" || quantity === \"uv\") && payload.value < 0) {\n    msg.validationReason = \"Light and UV values cannot be negative\";\n    return [null, msg];\n}\n\nif (quantity === \"visitors\" &&\n    (payload.value < 0 || !Number.isInteger(payload.value))) {\n    msg.validationReason = \"Visitor count must be a non-negative integer\";\n    return [null, msg];\n}\n\n// Check the optional sequence number.\nif (payload.seq !== undefined &&\n    (!Number.isSafeInteger(payload.seq) || payload.seq < 0)) {\n    msg.validationReason = \"Invalid sequence number\";\n    return [null, msg];\n}\n\n// Reject duplicate readings using their ID, sequence and timestamp.\nconst duplicateKey = payload.id + \":\" +\n    (payload.seq !== undefined ? payload.seq : \"\") + \":\" +\n    payload.ts;\n\nconst now = Date.now();\nconst seenReadings = global.get(\"seenReadings\") || {};\n\n// Remove duplicate records older than 10 minutes.\nfor (const [key, seenAt] of Object.entries(seenReadings)) {\n    if (now - seenAt > 10 * 60 * 1000) {\n        delete seenReadings[key];\n    }\n}\n\nif (Object.prototype.hasOwnProperty.call(seenReadings, duplicateKey)) {\n    global.set(\"seenReadings\", seenReadings);\n    msg.validationReason = \"Duplicate reading\";\n    return [null, msg];\n}\n\nseenReadings[duplicateKey] = now;\nglobal.set(\"seenReadings\", seenReadings);\n\n// The reading passed all checks.\nmsg.validationReason = \"Valid reading\";\nreturn [msg, null];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 400,
+        "y": 1200,
+        "wires": [
+            [
+                "4435a13307acfcfc"
+            ],
+            [
+                "731499acc9a6e4dd",
+                "a1986d29c00f49c6"
+            ]
+        ],
+        "info": "Checks incoming museum sensor readings before they are stored or forwarded."
+    },
+    {
+        "id": "4435a13307acfcfc",
+        "type": "debug",
+        "z": "7e5976ebe770edce",
+        "name": "debug 2",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "true",
+        "targetType": "full",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 600,
+        "y": 1180,
+        "wires": []
+    },
+    {
+        "id": "731499acc9a6e4dd",
+        "type": "debug",
+        "z": "7e5976ebe770edce",
+        "name": "debug 3",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "true",
+        "targetType": "full",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 600,
+        "y": 1220,
+        "wires": []
+    },
+    {
+        "id": "50db712a9f8270f5",
+        "type": "comment",
+        "z": "7e5976ebe770edce",
+        "name": "A 5.3 Test",
+        "info": "Reject impossible values, duplicates and wrong timestamps, and record why.",
+        "x": 140,
+        "y": 1140,
+        "wires": []
+    },
+    {
+        "id": "d32db096c0509c30",
+        "type": "inject",
+        "z": "7e5976ebe770edce",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "heritage/museum-aq/room-02/sc-04/data/uv",
+        "payload": "{   \"id\": \"museum-aq/room-02/sc-04/uv\",   \"value\": 100,   \"unit\": \"µW/lm\",   \"ts\": \"2027-01-02T11:22:12.625Z\",   \"seq\": 1759 }",
+        "payloadType": "json",
+        "x": 210,
+        "y": 1300,
+        "wires": [
+            [
+                "b0273f7bf6c5ee6b"
+            ]
+        ]
+    },
+    {
+        "id": "b0273f7bf6c5ee6b",
+        "type": "function",
+        "z": "7e5976ebe770edce",
+        "name": "validate reading",
+        "func": "// Validate incoming museum sensor readings.\n// Valid messages go to output 1; rejected messages go to output 2.\n\nlet payload = msg.payload;\n\n// Parse JSON if the MQTT message arrives as a string.\nif (typeof payload === \"string\") {\n    try {\n        payload = JSON.parse(payload);\n    } catch (error) {\n        msg.validationReason = \"Invalid JSON\";\n        return [null, msg];\n    }\n}\n\n// Check that the payload is an object.\nif (payload === null || typeof payload !== \"object\" || Array.isArray(payload)) {\n    msg.validationReason = \"Payload must be a JSON object\";\n    return [null, msg];\n}\n\nmsg.payload = payload;\n\n// Check required fields.\nconst requiredFields = [\"id\", \"ts\", \"value\", \"unit\"];\n\nfor (const field of requiredFields) {\n    if (!Object.prototype.hasOwnProperty.call(payload, field)) {\n        msg.validationReason = \"Missing field: \" + field;\n        return [null, msg];\n    }\n}\n\n// Check the reading value.\nif (typeof payload.value !== \"number\" || !Number.isFinite(payload.value)) {\n    msg.validationReason = \"Value must be a valid number\";\n    return [null, msg];\n}\n\n// Check UTC timestamp format and actual calendar validity.\nconst utcFormat = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z$/;\n\nif (typeof payload.ts !== \"string\" || !utcFormat.test(payload.ts)) {\n    msg.validationReason = \"Invalid UTC timestamp format\";\n    return [null, msg];\n}\n\nconst timestamp = Date.parse(payload.ts);\nconst parsedDate = new Date(timestamp);\n\nif (!Number.isFinite(timestamp) ||\n    parsedDate.toISOString() !== payload.ts) {\n    msg.validationReason = \"Invalid UTC timestamp\";\n    return [null, msg];\n}\n\n// Reject timestamps more than 5 minutes into the future.\nif (timestamp > Date.now() + 5 * 60 * 1000) {\n    msg.validationReason = \"Timestamp is too far in the future\";\n    return [null, msg];\n}\n\n// Check topic structure and reading ID.\nconst parts = msg.topic.split(\"/\");\nconst dataIndex = parts.lastIndexOf(\"data\");\nconst quantity = parts[parts.length - 1];\n\nif (parts[0] !== \"heritage\" ||\n    dataIndex < 2 ||\n    dataIndex !== parts.length - 2) {\n    msg.validationReason = \"Invalid MQTT topic\";\n    return [null, msg];\n}\n\nconst expectedId = parts.slice(1, dataIndex)\n    .concat(quantity).join(\"/\");\n\nif (payload.id !== expectedId) {\n    msg.validationReason = \"Reading ID does not match MQTT topic\";\n    return [null, msg];\n}\n\n// Check the expected unit for each quantity.\nconst units = {\n    temp: \"°C\",\n    rh: \"%\",\n    lux: \"lx\",\n    uv: \"µW/lm\",\n    visitors: \"persons\"\n};\n\nif (!Object.prototype.hasOwnProperty.call(units, quantity)) {\n    msg.validationReason = \"Unknown measurement quantity\";\n    return [null, msg];\n}\n\nif (payload.unit !== units[quantity]) {\n    msg.validationReason = \"Incorrect unit for \" + quantity;\n    return [null, msg];\n}\n\n// Check physically impossible values.\nif (quantity === \"rh\" && (payload.value < 0 || payload.value > 100)) {\n    msg.validationReason = \"Humidity must be between 0 and 100%\";\n    return [null, msg];\n}\n\nif ((quantity === \"lux\" || quantity === \"uv\") && payload.value < 0) {\n    msg.validationReason = \"Light and UV values cannot be negative\";\n    return [null, msg];\n}\n\nif (quantity === \"visitors\" &&\n    (payload.value < 0 || !Number.isInteger(payload.value))) {\n    msg.validationReason = \"Visitor count must be a non-negative integer\";\n    return [null, msg];\n}\n\n// Check the optional sequence number.\nif (payload.seq !== undefined &&\n    (!Number.isSafeInteger(payload.seq) || payload.seq < 0)) {\n    msg.validationReason = \"Invalid sequence number\";\n    return [null, msg];\n}\n\n// Reject duplicate readings using their ID, sequence and timestamp.\nconst duplicateKey = payload.id + \":\" +\n    (payload.seq !== undefined ? payload.seq : \"\") + \":\" +\n    payload.ts;\n\nconst now = Date.now();\nconst seenReadings = global.get(\"seenReadings\") || {};\n\n// Remove duplicate records older than 10 minutes.\nfor (const [key, seenAt] of Object.entries(seenReadings)) {\n    if (now - seenAt > 10 * 60 * 1000) {\n        delete seenReadings[key];\n    }\n}\n\nif (Object.prototype.hasOwnProperty.call(seenReadings, duplicateKey)) {\n    global.set(\"seenReadings\", seenReadings);\n    msg.validationReason = \"Duplicate reading\";\n    return [null, msg];\n}\n\nseenReadings[duplicateKey] = now;\nglobal.set(\"seenReadings\", seenReadings);\n\n// The reading passed all checks.\nmsg.validationReason = \"Valid reading\";\nreturn [msg, null];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 400,
+        "y": 1300,
+        "wires": [
+            [
+                "7196a542d58675de"
+            ],
+            [
+                "3ca2383aa2a23237"
+            ]
+        ],
+        "info": "Checks incoming museum sensor readings before they are stored or forwarded."
+    },
+    {
+        "id": "7196a542d58675de",
+        "type": "debug",
+        "z": "7e5976ebe770edce",
+        "name": "debug 4",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "true",
+        "targetType": "full",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 600,
+        "y": 1280,
+        "wires": []
+    },
+    {
+        "id": "3ca2383aa2a23237",
+        "type": "debug",
+        "z": "7e5976ebe770edce",
+        "name": "debug 5",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "true",
+        "targetType": "full",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 600,
+        "y": 1320,
+        "wires": []
+    },
+    {
+        "id": "719a670853af6ce4",
+        "type": "inject",
+        "z": "7e5976ebe770edce",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "heritage/museum-aq/room-02/sc-04/data/uv",
+        "payload": "{   \"id\": \"museum-aq/room-02/sc-04/uv\",   \"value\": 100,   \"unit\": \"µW/lm\",   \"ts\": \"2027-02-31T11:22:12.625Z\",   \"seq\": 1759 }",
+        "payloadType": "json",
+        "x": 790,
+        "y": 1200,
+        "wires": [
+            [
+                "6779ae1abdbfa182"
+            ]
+        ]
+    },
+    {
+        "id": "6779ae1abdbfa182",
+        "type": "function",
+        "z": "7e5976ebe770edce",
+        "name": "validate reading",
+        "func": "// Validate incoming museum sensor readings.\n// Valid messages go to output 1; rejected messages go to output 2.\n\nlet payload = msg.payload;\n\n// Parse JSON if the MQTT message arrives as a string.\nif (typeof payload === \"string\") {\n    try {\n        payload = JSON.parse(payload);\n    } catch (error) {\n        msg.validationReason = \"Invalid JSON\";\n        return [null, msg];\n    }\n}\n\n// Check that the payload is an object.\nif (payload === null || typeof payload !== \"object\" || Array.isArray(payload)) {\n    msg.validationReason = \"Payload must be a JSON object\";\n    return [null, msg];\n}\n\nmsg.payload = payload;\n\n// Check required fields.\nconst requiredFields = [\"id\", \"ts\", \"value\", \"unit\"];\n\nfor (const field of requiredFields) {\n    if (!Object.prototype.hasOwnProperty.call(payload, field)) {\n        msg.validationReason = \"Missing field: \" + field;\n        return [null, msg];\n    }\n}\n\n// Check the reading value.\nif (typeof payload.value !== \"number\" || !Number.isFinite(payload.value)) {\n    msg.validationReason = \"Value must be a valid number\";\n    return [null, msg];\n}\n\n// Check UTC timestamp format and actual calendar validity.\nconst utcFormat = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z$/;\n\nif (typeof payload.ts !== \"string\" || !utcFormat.test(payload.ts)) {\n    msg.validationReason = \"Invalid UTC timestamp format\";\n    return [null, msg];\n}\n\nconst timestamp = Date.parse(payload.ts);\nconst parsedDate = new Date(timestamp);\n\nif (!Number.isFinite(timestamp) ||\n    parsedDate.toISOString() !== payload.ts) {\n    msg.validationReason = \"Invalid UTC timestamp\";\n    return [null, msg];\n}\n\n// Reject timestamps more than 5 minutes into the future.\nif (timestamp > Date.now() + 5 * 60 * 1000) {\n    msg.validationReason = \"Timestamp is too far in the future\";\n    return [null, msg];\n}\n\n// Check topic structure and reading ID.\nconst parts = msg.topic.split(\"/\");\nconst dataIndex = parts.lastIndexOf(\"data\");\nconst quantity = parts[parts.length - 1];\n\nif (parts[0] !== \"heritage\" ||\n    dataIndex < 2 ||\n    dataIndex !== parts.length - 2) {\n    msg.validationReason = \"Invalid MQTT topic\";\n    return [null, msg];\n}\n\nconst expectedId = parts.slice(1, dataIndex)\n    .concat(quantity).join(\"/\");\n\nif (payload.id !== expectedId) {\n    msg.validationReason = \"Reading ID does not match MQTT topic\";\n    return [null, msg];\n}\n\n// Check the expected unit for each quantity.\nconst units = {\n    temp: \"°C\",\n    rh: \"%\",\n    lux: \"lx\",\n    uv: \"µW/lm\",\n    visitors: \"persons\"\n};\n\nif (!Object.prototype.hasOwnProperty.call(units, quantity)) {\n    msg.validationReason = \"Unknown measurement quantity\";\n    return [null, msg];\n}\n\nif (payload.unit !== units[quantity]) {\n    msg.validationReason = \"Incorrect unit for \" + quantity;\n    return [null, msg];\n}\n\n// Check physically impossible values.\nif (quantity === \"rh\" && (payload.value < 0 || payload.value > 100)) {\n    msg.validationReason = \"Humidity must be between 0 and 100%\";\n    return [null, msg];\n}\n\nif ((quantity === \"lux\" || quantity === \"uv\") && payload.value < 0) {\n    msg.validationReason = \"Light and UV values cannot be negative\";\n    return [null, msg];\n}\n\nif (quantity === \"visitors\" &&\n    (payload.value < 0 || !Number.isInteger(payload.value))) {\n    msg.validationReason = \"Visitor count must be a non-negative integer\";\n    return [null, msg];\n}\n\n// Check the optional sequence number.\nif (payload.seq !== undefined &&\n    (!Number.isSafeInteger(payload.seq) || payload.seq < 0)) {\n    msg.validationReason = \"Invalid sequence number\";\n    return [null, msg];\n}\n\n// Reject duplicate readings using their ID, sequence and timestamp.\nconst duplicateKey = payload.id + \":\" +\n    (payload.seq !== undefined ? payload.seq : \"\") + \":\" +\n    payload.ts;\n\nconst now = Date.now();\nconst seenReadings = global.get(\"seenReadings\") || {};\n\n// Remove duplicate records older than 10 minutes.\nfor (const [key, seenAt] of Object.entries(seenReadings)) {\n    if (now - seenAt > 10 * 60 * 1000) {\n        delete seenReadings[key];\n    }\n}\n\nif (Object.prototype.hasOwnProperty.call(seenReadings, duplicateKey)) {\n    global.set(\"seenReadings\", seenReadings);\n    msg.validationReason = \"Duplicate reading\";\n    return [null, msg];\n}\n\nseenReadings[duplicateKey] = now;\nglobal.set(\"seenReadings\", seenReadings);\n\n// The reading passed all checks.\nmsg.validationReason = \"Valid reading\";\nreturn [msg, null];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 980,
+        "y": 1200,
+        "wires": [
+            [
+                "e33a11abddbc0b4e"
+            ],
+            [
+                "26dfc82e12b74faf"
+            ]
+        ],
+        "info": "Checks incoming museum sensor readings before they are stored or forwarded."
+    },
+    {
+        "id": "e33a11abddbc0b4e",
+        "type": "debug",
+        "z": "7e5976ebe770edce",
+        "name": "debug 6",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "true",
+        "targetType": "full",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 1180,
+        "y": 1180,
+        "wires": []
+    },
+    {
+        "id": "26dfc82e12b74faf",
+        "type": "debug",
+        "z": "7e5976ebe770edce",
+        "name": "debug 7",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "true",
+        "targetType": "full",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 1180,
+        "y": 1220,
+        "wires": []
+    },
+    {
+        "id": "386e188b9283fd62",
+        "type": "inject",
+        "z": "7e5976ebe770edce",
+        "name": "",
+        "props": [
+            {
+                "p": "payload"
+            },
+            {
+                "p": "topic",
+                "vt": "str"
+            }
+        ],
+        "repeat": "",
+        "crontab": "",
+        "once": false,
+        "onceDelay": 0.1,
+        "topic": "heritage/museum-aq/room-02/sc-04/data/uv",
+        "payload": "{   \"id\": \"museum-aq/room-02/sc-04/uv\",   \"value\": 100,   \"unit\": \"µW/lm\",   \"ts\": \"2027-01-02T13:00:00.000Z\",   \"seq\": 1759 }",
+        "payloadType": "json",
+        "x": 790,
+        "y": 1300,
+        "wires": [
+            [
+                "1b1e5f241abdc0b0"
+            ]
+        ]
+    },
+    {
+        "id": "1b1e5f241abdc0b0",
+        "type": "function",
+        "z": "7e5976ebe770edce",
+        "name": "validate reading",
+        "func": "// Validate incoming museum sensor readings.\n// Valid messages go to output 1; rejected messages go to output 2.\n\nlet payload = msg.payload;\n\n// Parse JSON if the MQTT message arrives as a string.\nif (typeof payload === \"string\") {\n    try {\n        payload = JSON.parse(payload);\n    } catch (error) {\n        msg.validationReason = \"Invalid JSON\";\n        return [null, msg];\n    }\n}\n\n// Check that the payload is an object.\nif (payload === null || typeof payload !== \"object\" || Array.isArray(payload)) {\n    msg.validationReason = \"Payload must be a JSON object\";\n    return [null, msg];\n}\n\nmsg.payload = payload;\n\n// Check required fields.\nconst requiredFields = [\"id\", \"ts\", \"value\", \"unit\"];\n\nfor (const field of requiredFields) {\n    if (!Object.prototype.hasOwnProperty.call(payload, field)) {\n        msg.validationReason = \"Missing field: \" + field;\n        return [null, msg];\n    }\n}\n\n// Check the reading value.\nif (typeof payload.value !== \"number\" || !Number.isFinite(payload.value)) {\n    msg.validationReason = \"Value must be a valid number\";\n    return [null, msg];\n}\n\n// Check UTC timestamp format and actual calendar validity.\nconst utcFormat = /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?Z$/;\n\nif (typeof payload.ts !== \"string\" || !utcFormat.test(payload.ts)) {\n    msg.validationReason = \"Invalid UTC timestamp format\";\n    return [null, msg];\n}\n\nconst timestamp = Date.parse(payload.ts);\nconst parsedDate = new Date(timestamp);\n\nif (!Number.isFinite(timestamp) ||\n    parsedDate.toISOString() !== payload.ts) {\n    msg.validationReason = \"Invalid UTC timestamp\";\n    return [null, msg];\n}\n\n// Reject timestamps more than 5 minutes into the future.\nif (timestamp > Date.now() + 5 * 60 * 1000) {\n    msg.validationReason = \"Timestamp is too far in the future\";\n    return [null, msg];\n}\n\n// Check topic structure and reading ID.\nconst parts = msg.topic.split(\"/\");\nconst dataIndex = parts.lastIndexOf(\"data\");\nconst quantity = parts[parts.length - 1];\n\nif (parts[0] !== \"heritage\" ||\n    dataIndex < 2 ||\n    dataIndex !== parts.length - 2) {\n    msg.validationReason = \"Invalid MQTT topic\";\n    return [null, msg];\n}\n\nconst expectedId = parts.slice(1, dataIndex)\n    .concat(quantity).join(\"/\");\n\nif (payload.id !== expectedId) {\n    msg.validationReason = \"Reading ID does not match MQTT topic\";\n    return [null, msg];\n}\n\n// Check the expected unit for each quantity.\nconst units = {\n    temp: \"°C\",\n    rh: \"%\",\n    lux: \"lx\",\n    uv: \"µW/lm\",\n    visitors: \"persons\"\n};\n\nif (!Object.prototype.hasOwnProperty.call(units, quantity)) {\n    msg.validationReason = \"Unknown measurement quantity\";\n    return [null, msg];\n}\n\nif (payload.unit !== units[quantity]) {\n    msg.validationReason = \"Incorrect unit for \" + quantity;\n    return [null, msg];\n}\n\n// Check physically impossible values.\nif (quantity === \"rh\" && (payload.value < 0 || payload.value > 100)) {\n    msg.validationReason = \"Humidity must be between 0 and 100%\";\n    return [null, msg];\n}\n\nif ((quantity === \"lux\" || quantity === \"uv\") && payload.value < 0) {\n    msg.validationReason = \"Light and UV values cannot be negative\";\n    return [null, msg];\n}\n\nif (quantity === \"visitors\" &&\n    (payload.value < 0 || !Number.isInteger(payload.value))) {\n    msg.validationReason = \"Visitor count must be a non-negative integer\";\n    return [null, msg];\n}\n\n// Check the optional sequence number.\nif (payload.seq !== undefined &&\n    (!Number.isSafeInteger(payload.seq) || payload.seq < 0)) {\n    msg.validationReason = \"Invalid sequence number\";\n    return [null, msg];\n}\n\n// Reject duplicate readings using their ID, sequence and timestamp.\nconst duplicateKey = payload.id + \":\" +\n    (payload.seq !== undefined ? payload.seq : \"\") + \":\" +\n    payload.ts;\n\nconst now = Date.now();\nconst seenReadings = global.get(\"seenReadings\") || {};\n\n// Remove duplicate records older than 10 minutes.\nfor (const [key, seenAt] of Object.entries(seenReadings)) {\n    if (now - seenAt > 10 * 60 * 1000) {\n        delete seenReadings[key];\n    }\n}\n\nif (Object.prototype.hasOwnProperty.call(seenReadings, duplicateKey)) {\n    global.set(\"seenReadings\", seenReadings);\n    msg.validationReason = \"Duplicate reading\";\n    return [null, msg];\n}\n\nseenReadings[duplicateKey] = now;\nglobal.set(\"seenReadings\", seenReadings);\n\n// The reading passed all checks.\nmsg.validationReason = \"Valid reading\";\nreturn [msg, null];",
+        "outputs": 2,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 980,
+        "y": 1300,
+        "wires": [
+            [
+                "f1e3f6874d5f04fa"
+            ],
+            [
+                "959febd20fbdf32c"
+            ]
+        ],
+        "info": "Checks incoming museum sensor readings before they are stored or forwarded."
+    },
+    {
+        "id": "f1e3f6874d5f04fa",
+        "type": "debug",
+        "z": "7e5976ebe770edce",
+        "name": "debug 8",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "true",
+        "targetType": "full",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 1180,
+        "y": 1280,
+        "wires": []
+    },
+    {
+        "id": "959febd20fbdf32c",
+        "type": "debug",
+        "z": "7e5976ebe770edce",
+        "name": "debug 9",
+        "active": true,
+        "tosidebar": true,
+        "console": false,
+        "tostatus": false,
+        "complete": "true",
+        "targetType": "full",
+        "statusVal": "",
+        "statusType": "auto",
+        "x": 1180,
+        "y": 1320,
+        "wires": []
+    },
+    {
+        "id": "3323a0363de836c2",
+        "type": "file",
+        "z": "7e5976ebe770edce",
+        "name": "",
+        "filename": "/data/rejected-readings.log",
+        "filenameType": "str",
+        "appendNewline": true,
+        "createDir": false,
+        "overwriteFile": "false",
+        "encoding": "utf8",
+        "x": 840,
+        "y": 920,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "160aadb97cb68476",
+        "type": "function",
+        "z": "7e5976ebe770edce",
+        "name": "format rejection log",
+        "func": "// Format rejected readings for the rejection log.\n\nconst rejection = {\n    timestamp: new Date().toISOString(),\n    topic: msg.topic,\n    reason: msg.validationReason,\n    reading: msg.payload\n};\n\nmsg.payload = JSON.stringify(rejection);\n\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 590,
+        "y": 920,
+        "wires": [
+            [
+                "3323a0363de836c2"
+            ]
+        ]
+    },
+    {
+        "id": "a1986d29c00f49c6",
+        "type": "function",
+        "z": "7e5976ebe770edce",
+        "name": "format rejection log",
+        "func": "// Format rejected readings for the rejection log.\n\nconst rejection = {\n    timestamp: new Date().toISOString(),\n    topic: msg.topic,\n    reason: msg.validationReason,\n    reading: msg.payload\n};\n\nmsg.payload = JSON.stringify(rejection);\n\nreturn msg;",
+        "outputs": 1,
+        "timeout": 0,
+        "noerr": 0,
+        "initialize": "",
+        "finalize": "",
+        "libs": [],
+        "x": 610,
+        "y": 1120,
+        "wires": [
+            [
+                "2115ca72fd0775cc"
+            ]
+        ]
+    },
+    {
+        "id": "2115ca72fd0775cc",
+        "type": "file",
+        "z": "7e5976ebe770edce",
+        "name": "",
+        "filename": "/data/rejected-readings.log",
+        "filenameType": "str",
+        "appendNewline": true,
+        "createDir": false,
+        "overwriteFile": "false",
+        "encoding": "utf8",
+        "x": 840,
+        "y": 1120,
+        "wires": [
+            []
+        ]
+    },
+    {
+        "id": "e69b5ee24003d5a0",
+        "type": "mqtt in",
+        "z": "7e5976ebe770edce",
+        "name": "",
+        "topic": "heritage/+/+/+/data/+",
+        "qos": "1",
+        "datatype": "auto-detect",
+        "broker": "66b0bbb5c5dfdf49",
+        "nl": false,
+        "rap": true,
+        "rh": 0,
+        "inputs": 0,
+        "x": 130,
+        "y": 820,
+        "wires": [
+            [
+                "c8fbc0ad97dcb0f0"
+            ]
+        ]
+    }
+]

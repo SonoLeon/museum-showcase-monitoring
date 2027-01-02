@@ -52,6 +52,18 @@ services:
       - ./grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
       - ./grafana/dashboards:/etc/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
+      
+  node-red:
+    image: nodered/node-red:latest
+    container_name: node_red_container
+    ports:
+      - "1880:1880"
+    restart: always
+    volumes:
+      - ./node-red/analyse/data:/data
+      - ./config:/app/config:ro
+    depends_on:
+      - mosquitto
 
 volumes:
   mosquitto-data:
