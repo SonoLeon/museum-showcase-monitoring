@@ -42,7 +42,7 @@ Open these pages and log in with the user names and passwords from your `.env`:
 
 To fill the database with 7 days of made-up data, run `python influxdb/sample_data.py`.
 
-The rooms, the showcases and the limits of each material are in [config/museum.yaml](config/museum.yaml). To add a showcase with one of these materials, write it under its room and run `docker compose restart simulator`.
+The rooms, the showcases and the materials with their limits are in [config/museum.yaml](config/museum.yaml). To add one, write it in that file and run `docker compose restart simulator`.
 
 ## More details
 

@@ -38,16 +38,16 @@ def add_sensor_error(quantity: str, value: float) -> float:
 class SensorNode:
     """One simulated node, with its own MQTT connection and message counter."""
 
-    def __init__(self, site: str, room: str, name: str, quantities: list, material: str | None):
-        """Prepare the MQTT client of this node, without connecting yet. Only showcases have a material."""
+    def __init__(self, site: str, room: str, name: str, quantities: list, limits: dict | None):
+        """Prepare the MQTT client of this node, without connecting yet. Only showcases have limits, from their material."""
         self.id = f"{site}/{room}/{name}"
         self.topic = f"heritage/{self.id}"
         self.quantities = quantities
         self.room = room
-        self.showcase = climate.Showcase(material) if material else None
+        self.showcase = climate.Showcase(limits) if limits is not None else None
         self.seq = 0
-        # The room is part of the client ID, because every room has a node called "ambient"
-        self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"sim-{room}-{name}")
+        # The client ID must be unique: every room has an "ambient", and two museums can both have a "room-01"
+        self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"sim-{site}-{room}-{name}")
         self.client.on_connect = self.on_connect
         self.client.on_disconnect = self.on_disconnect
         # The will travels inside the CONNECT packet, so it must be set before connecting.
@@ -114,7 +114,7 @@ def main() -> None:
     config = museum.load_config()
     nodes = []
     for node in museum.list_nodes(config):
-        nodes.append(SensorNode(config["site"], node["room"], node["node"], node["quantities"], node.get("material")))
+        nodes.append(SensorNode(config["site"], node["room"], node["node"], node["quantities"], node.get("limits")))
     for node in nodes:
         node.start()
     try:
